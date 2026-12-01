@@ -54,9 +54,25 @@ export const Service_STT_Schema = z.object({
   whisper: z.object({
     device: zSafe(z.coerce.string(), "default"),
     // must match MODELS in src-tauri/src/services/whisper/mod.rs
-    model: zSafe(z.enum(["tiny.en", "base.en-q5_1", "base.en", "small.en-q5_1", "small.en"]), "base.en"),
+    model: zSafe(z.enum([
+      "tiny.en-q8_0", "tiny.en",
+      "base.en-q5_1", "base.en-q8_0", "base.en",
+      "small.en-q5_1", "small.en-q8_0", "small.en",
+    ]), "base.en-q8_0"),
     prompt: zSafe(z.coerce.string(), ""),
-    pause: zSafe(zStringNumber(), "700"),
+    pause: zSafe(zStringNumber(), "600"),
+    // how much CPU the final text may use: fast | balanced | accurate
+    quality: zSafe(z.enum(["fast", "balanced", "accurate"]), "balanced"),
+    // CPU threads for whisper, "0" = automatic (at most 4)
+    threads: zSafe(zStringNumber(), "0"),
+    // live text while speaking (off = final text only, least CPU)
+    interim: zSafe(z.coerce.boolean(), true),
+    // check phrases with Silero VAD so noise doesn't become captions
+    vad: zSafe(z.coerce.boolean(), true),
+    // browser microphone processing
+    noiseSuppression: zSafe(z.coerce.boolean(), true),
+    autoGain: zSafe(z.coerce.boolean(), false),
+    echoCancellation: zSafe(z.coerce.boolean(), false),
   }).default({})
 }).default({});
 

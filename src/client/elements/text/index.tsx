@@ -16,7 +16,17 @@ const escapeHtml = (value: string) => value
   .replace(/"/g, "&quot;")
   .replace(/'/g, "&#39;");
 
-const emoteHtml = (url: string) => `<img src="${escapeHtml(url)}" />`;
+// One emote image, or several urls (separated by spaces) drawn on top of each
+// other - 7TV zero-width emotes sit on the emote before them. An empty value is
+// a word that belongs to the previous emote (e.g. the "champ" of "pog champ").
+const emoteHtml = (value: string) => {
+  const urls = value.split(" ").filter(Boolean);
+  if (urls.length <= 1)
+    return urls.length ? `<img src="${escapeHtml(urls[0])}" />` : "";
+  return `<span style="display:inline-grid;vertical-align:bottom;justify-items:center;align-items:end">${
+    urls.map(url => `<img style="grid-area:1/1" src="${escapeHtml(url)}" />`).join("")
+  }</span>`;
+};
 
 // one word with masked profanity, everything else escaped
 function wordHtml(word: string, maskHtml: string) {
@@ -34,11 +44,16 @@ function wordHtml(word: string, maskHtml: string) {
 // TwitchEmotesApi.scanForEmotes), so only whole words are replaced.
 function sentenceHtml(text: string, emotes: Record<number, string> | undefined, maskHtml: string) {
   let cursor = 0;
-  return text.split(" ").map(word => {
+  const parts: string[] = [];
+  for (const word of text.split(" ")) {
     const emote = emotes?.[cursor];
     cursor += word.length + 1;
-    return emote ? emoteHtml(emote) : wordHtml(word, maskHtml);
-  }).join(" ");
+    if (emote === undefined)
+      parts.push(wordHtml(word, maskHtml));
+    else if (emote)
+      parts.push(emoteHtml(emote));
+  }
+  return parts.join(" ");
 }
 
 type SentenceState = {
@@ -218,9 +233,17 @@ class TextController {
       }
     }
     // insert emote
-    else if (sentence.emotes?.[sentence.cursor]) {
-      sentence.element.insertAdjacentHTML("beforeend", emoteHtml(sentence.emotes[sentence.cursor]));
-      this.moveCursorToSpaceOrEnd(sentence);
+    else if (sentence.emotes && typeof sentence.emotes[sentence.cursor] === "string") {
+      const emote = sentence.emotes[sentence.cursor];
+      if (emote) {
+        sentence.element.insertAdjacentHTML("beforeend", emoteHtml(emote));
+        this.moveCursorToSpaceOrEnd(sentence);
+      } else {
+        // part of the previous emote: skip the word and its space
+        this.moveCursorToSpaceOrEnd(sentence);
+        if (sentence.text[sentence.cursor] === " ")
+          sentence.cursor++;
+      }
     }
     // insert text
     else {

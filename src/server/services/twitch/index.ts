@@ -1,6 +1,7 @@
 import { IServiceInterface, ServiceNetworkState, TextEventType } from "@/types";
 import { ApiClient, HelixUser } from "@twurple/api";
-import { StaticAuthProvider } from "@twurple/auth";
+import { InvalidTokenError, StaticAuthProvider } from "@twurple/auth";
+import { toast } from "react-toastify";
 import { proxy } from "valtio";
 import { subscribeKey } from "valtio/utils";
 import {
@@ -16,6 +17,17 @@ const LIVE_CHECK_INTERVAL_MS = 30_000;
 // so a single API blip doesn't fire "stream ended" (and stop speech-to-text)
 const OFFLINE_CHECKS_TO_END = 2;
 const EMOTE_REFRESH_INTERVAL_MS = 10 * 60_000;
+// retrying a login that failed for a reason other than a bad token (network, Twitch API down)
+const CONNECT_RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000, 2 * 60_000];
+
+// only these mean the saved login is no longer valid - anything else (offline,
+// timeouts, Twitch having a bad moment) must not log the streamer out
+function isAuthError(error: unknown) {
+  if (error instanceof InvalidTokenError)
+    return true;
+  const status = (error as { statusCode?: unknown })?.statusCode;
+  return status === 401;
+}
 
 class Service_Twitch implements IServiceInterface {
   authProvider?: StaticAuthProvider;
@@ -25,6 +37,8 @@ class Service_Twitch implements IServiceInterface {
   chat!: TwitchChatApi;
 
   #offlineChecks = 0;
+  #connectTimer?: number;
+  #connectAttempt = 0;
 
   apiClient?: ApiClient;
 
@@ -102,7 +116,6 @@ class Service_Twitch implements IServiceInterface {
       link.search = decodeURIComponent(link.search);
 
       const auth_window = window.open(link, "", "width=600,height=600");
-      const thisRef = this;
 
       const handleMessage = (msg: MessageEvent<unknown>) => {
         if (
@@ -111,8 +124,8 @@ class Service_Twitch implements IServiceInterface {
         ) {
           const access_token = msg.data.split(":")[1];
           if (typeof access_token === "string") {
-            thisRef.#state.data.token = access_token;
-            thisRef.connect();
+            this.#state.data.token = access_token;
+            this.connect();
             window.removeEventListener("message", handleMessage, true);
           }
         }
@@ -120,13 +133,15 @@ class Service_Twitch implements IServiceInterface {
       if (auth_window) {
         window.addEventListener("message", handleMessage, true);
         auth_window.onbeforeunload = () => {
-          window?.removeEventListener("message", (m) => handleMessage(m), true);
+          window?.removeEventListener("message", handleMessage, true);
         };
       }
     } catch (error) {}
   }
 
   logout() {
+    clearTimeout(this.#connectTimer);
+    this.#connectAttempt = 0;
     window.ApiServer.state.services.twitch.data.token = "";
     this.chat.dispose();
     delete this.apiClient;
@@ -175,6 +190,7 @@ class Service_Twitch implements IServiceInterface {
   }
 
   async connect() {
+    clearTimeout(this.#connectTimer);
     try {
       if (!this.#state.data.token) return this.logout();
 
@@ -199,11 +215,20 @@ class Service_Twitch implements IServiceInterface {
       // initial live check
       this.#checkLive();
 
+      this.#connectAttempt = 0;
       this.emotes.loadEmotes(me.id, this.apiClient);
       if (this.#state.data.chatEnable)
         this.chat.connect(me.name, this.authProvider);
     } catch (error) {
-      this.logout();
+      if (isAuthError(error)) {
+        toast.error("Twitch login expired - please log in again", { autoClose: false });
+        return this.logout();
+      }
+      // keep the login and try again later
+      const delay = CONNECT_RETRY_DELAYS_MS[Math.min(this.#connectAttempt, CONNECT_RETRY_DELAYS_MS.length - 1)];
+      this.#connectAttempt++;
+      console.warn(`[Twitch] connection failed, retrying in ${delay / 1000} s`, error);
+      this.#connectTimer = setTimeout(() => this.connect(), delay) as unknown as number;
     }
   }
 }

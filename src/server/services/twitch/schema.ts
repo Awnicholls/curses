@@ -13,6 +13,9 @@ export const Service_Twitch_Schema = z.object({
   chatSendDelay: zSafe(zStringNumber(), "0"),
   emotesEnableReplacements: zSafe(z.coerce.boolean(), true),
   emotesCaseSensitive: zSafe(z.coerce.boolean(), true),
+  // match emotes said out loud: any capitalisation, and names said as several
+  // words ("pog champ" -> PogChamp); everyday words still need the exact case
+  emotesSpoken: zSafe(z.coerce.boolean(), true),
   emotesReplacements: zSafe(z.record(z.coerce.string(), z.coerce.string()), {}),
 }).default({});
 

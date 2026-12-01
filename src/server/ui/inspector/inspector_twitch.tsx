@@ -60,6 +60,28 @@ const EmotesMapModal: FC = () => {
 }
 NiceModal.register('twitch-emotes-map', (props) => <Modal.Base {...props}><EmotesMapModal /></Modal.Base>);
 
+const SOURCE_LABELS: Record<string, string> = {
+  twitchGlobal: "Twitch global", twitchChannel: "Twitch channel",
+  stvGlobal: "7TV global", stvChannel: "7TV channel",
+  bttvGlobal: "BTTV global", bttvChannel: "BTTV channel",
+  ffzGlobal: "FFZ global", ffzChannel: "FFZ channel",
+};
+
+// emote count per provider, and which ones are failing (they retry on their own)
+const EmoteSourcesStatus: FC = () => {
+  const {t} = useTranslation();
+  const status = useSnapshot(window.ApiServer.twitch.emotes.status);
+  return <div className="grid grid-cols-2 gap-x-4 text-xs">
+    {Object.entries(SOURCE_LABELS).map(([key, label]) => {
+      const s = status[key as keyof typeof status];
+      return <div key={key} className="flex justify-between" title={s.error}>
+        <span className="text-base-content/60">{label}</span>
+        <span className={s.error ? "text-warning font-semibold" : "font-semibold"}>{s.error ? t('twitch.emotes_retrying') : s.count}</span>
+      </div>;
+    })}
+  </div>;
+}
+
 const Inspector_Twitch: FC = () => {
   const {t} = useTranslation();
   const {user, liveStatus} = useSnapshot(window.ApiServer.twitch.state);
@@ -112,7 +134,10 @@ const Inspector_Twitch: FC = () => {
           <span className="link link-accent link-hover font-semibold text-xs" onClick={handleShowEmotes}>{t('twitch.btn_show_emotes')}</span> | <span className="link link-accent link-hover font-semibold text-xs" onClick={handleShowEmotesMapper}>{t('twitch.btn_remap_emotes')}</span> | <span className="link link-accent link-hover font-semibold text-xs" onClick={handleRefreshEmotes}>{refreshing ? t('twitch.btn_refreshing_emotes') : t('twitch.btn_refresh_emotes')}</span>
         </span>
         <InputCheckbox label="twitch.field_enable_captions_emotes" value={pr.emotesEnableReplacements} onChange={e => up("emotesEnableReplacements", e)} />
-        <InputCheckbox label="twitch.field_case_sensitive" value={pr.emotesCaseSensitive} onChange={e => up("emotesCaseSensitive", e)} />
+        <InputCheckbox label="twitch.field_emotes_spoken" value={pr.emotesSpoken} onChange={e => up("emotesSpoken", e)} />
+        <Inspector.Description>{t('twitch.field_emotes_spoken_desc')}</Inspector.Description>
+        {!pr.emotesSpoken && <InputCheckbox label="twitch.field_case_sensitive" value={pr.emotesCaseSensitive} onChange={e => up("emotesCaseSensitive", e)} />}
+        <EmoteSourcesStatus />
       </Inspector.Switchable>
     </Inspector.Content>
   </Inspector.Body>

@@ -66,16 +66,12 @@
     "field_uwu_filter_desc": "只能在英語下使用 (* ^ ω ^)!!1",
     "state_muted": "靜音",
     "state_": "靜音",
-
     "native_title": "本地",
-
     "browser_title": "瀏覽器",
     "browser_open_edge": "打開 Edge",
     "browser_open_chrome": "打開 Chrome",
-
     "speechly_title": "Speechly",
     "speechly_appid": "App ID",
-
     "deepgram_title": "Deepgram",
     "deepgram_key": "Key",
     "deepgram_quality": "質量",
@@ -83,7 +79,6 @@
     "deepgram_punctuate": "標點符號",
     "deepgram_quality_notice": "某些語言無法與 \"enhanced\" 質量選項一起使用",
     "deepgram_quality_notice_link": "查看語言表",
-
     "azure_title": "Azure",
     "azure_key": "Key",
     "azure_location": "位置",
@@ -91,12 +86,29 @@
     "azure_profanity_masked": "隱藏",
     "azure_profanity_removed": "移除",
     "azure_profanity_raw": "不處理",
-    "azure_silence_timeout": "靜音超時"
+    "azure_silence_timeout": "靜音超時",
+    "whisper_quality": "Final text quality",
+    "whisper_quality_fast": "Fast - least CPU",
+    "whisper_quality_balanced": "Balanced (recommended)",
+    "whisper_quality_accurate": "Accurate - more CPU",
+    "whisper_quality_desc": "Live text always uses the fastest settings. This only changes how carefully the final text is checked when you pause.",
+    "whisper_interim": "Live text while speaking",
+    "whisper_vad": "Filter out noise (voice detection)",
+    "whisper_prompt_desc": "Names and words you say often (your name, game, friends, emote words), written as a normal sentence. Helps spelling.",
+    "whisper_threads": "CPU threads (0 = automatic)",
+    "whisper_mic_title": "Microphone processing",
+    "whisper_noise_suppression": "Noise suppression",
+    "whisper_auto_gain": "Automatic gain",
+    "whisper_echo_cancellation": "Echo cancellation (speakers)",
+    "whisper_stats_latency": "Delay after you stop talking",
+    "whisper_stats_load": "Processing load",
+    "whisper_stats_vad": "Voice detection",
+    "whisper_stats_slow": "Your CPU is struggling to keep up. Pick a smaller model, use the Fast quality, or turn off live text.",
+    "whisper_notice": "English only. Runs on your CPU on this computer - no internet or API key needed once the model is downloaded, and your GPU is left for VRChat and OBS. Text appears live while you speak and is finalised when you pause. Bigger models are more accurate but slower; if captions lag, pick a smaller model."
   },
   "tts": {
     "title": "文本轉語音",
     "field_voice": "音色",
-
     "uberduck_title": "Uberduck",
     "uberduck_api_key": "Api key",
     "uberduck_secret": "Secret",
@@ -105,7 +117,6 @@
     "uberduck_voice_desc_link": "查看可用的聲音",
     "uberduck_voice_status_reload": "加載語音",
     "uberduck_voice_status_updating": "正在加載語音..",
-
     "azure_title": "Azure",
     "azure_key": "Key",
     "azure_location": "位置",
@@ -115,9 +126,7 @@
     "azure_voice_rate": "速度",
     "azure_voice_pitch": "音調",
     "azure_voice_range": "音域",
-
     "native_title": "本地",
-
     "tiktok_title": "抖音",
     "windows_title": "Windows"
   },
@@ -133,7 +142,6 @@
     "azure_profanity_removed": "移除",
     "azure_profanity_raw": "不處理"
   },
-
   "settings": {
     "title": "設置",
     "desc_1": "本應用由 Mmp 製作",
@@ -150,7 +158,6 @@
     "field_language": "語言",
     "field_ip_address": "IP地址"
   },
-
   "word_replacements": {
     "title": "詞語替換",
     "field_ignore_case": "忽略字母大小寫",
@@ -164,11 +171,9 @@
     "section_browser_source": "瀏覽器源",
     "browser_source_desc": "創建一個新的瀏覽器源, 粘貼 URL 並且設置窗口的大小為 {{width}}x{{height}} 像素",
     "btn_copy_browser_source_link": "復製瀏覽器源 URL",
-
     "section_websocket": "Websocket 連接",
     "websocket_desc": "需要 obs-websocket 插件.",
     "field_auto_connect": "自動連接",
-
     "section_native_captions": "原生字幕流",
     "section_scenes": "場景",
     "section_scenes_desc": "自動更改 curses 的場景以匹配 obs 的場景",
@@ -187,12 +192,14 @@
     "field_post_in_chat_live": "僅在在線時發布",
     "field_chat_text": "使用聊天消息",
     "field_chat_text_desc": "使用你的 Twitch 聊天消息作為語音轉文本的來源",
-
     "section_emotes": "表情",
     "btn_show_emotes": "顯示表情",
     "btn_remap_emotes": "重新映射表情",
     "field_enable_captions_emotes": "在 OBS 字幕中啟用表情",
-    "field_case_sensitive": "區分大小寫"
+    "field_case_sensitive": "區分大小寫",
+    "field_emotes_spoken": "Match spoken emotes",
+    "field_emotes_spoken_desc": "Finds emotes in speech-to-text: any capitalisation, and names said as words (\"pog champ\" → PogChamp, \"five head\" → 5Head). Everyday words like \"ok\" or \"clap\" only match with the exact capitalisation - add them under Remap emotes to always match.",
+    "emotes_retrying": "retrying"
   },
   "twitch_emotes_remap": {
     "title": "重新映射表情",
@@ -213,10 +220,8 @@
     "notice_desc": "菜單 » 設置 » OSC » 啟用",
     "field_target": "目標",
     "btn_send_test": "發送測試",
-
     "textbox_title": "VRC 文本框設置",
     "textbox_show_indicator": "顯示指示器",
-
     "kfi_title": "KillFrenzy 設置",
     "kfi_split_large": "拆分長消息",
     "kfi_hide_after": "延遲關閉",
@@ -231,7 +236,7 @@
     "section_canvas": "畫布",
     "section_scenes": "場景",
     "field_canvas_size": "畫布大小",
-    "scene_menu_title": "場景", 
+    "scene_menu_title": "場景",
     "btn_add_scene": "添加場景",
     "btn_duplicate_scene": "復製場景",
     "btn_remove_scene": "刪除場景"
@@ -241,7 +246,6 @@
     "section_text_source": "文本源",
     "section_text_source_desc": "從哪裏獲取文本",
     "field_text_profanity_mask": "臟話屏蔽",
-    
     "section_font": "字體",
     "section_font_desc": "顏色, 大小, 陰影, 輪廓",
     "font_color": "顏色",
@@ -255,16 +259,13 @@
     "font_horizontal_align": "水平對齊",
     "font_vertical_align": "豎直對齊",
     "font_line_height": "行間距",
-
     "section_text_shadow": "文本陰影",
     "text_shadow_position": "位置",
     "text_shadow_blur": "模糊",
     "text_shadow_color": "顏色",
-
     "section_text_outline": "輪廓",
     "text_outline_size": "大小",
     "text_outline_color": "顏色",
-
     "section_box": "文本框",
     "section_box_desc": "背景, 邊框, 大小",
     "box_auto_width": "自動寬度",
@@ -274,13 +275,11 @@
     "box_text_padding": "文本填充",
     "box_horizontal_offset": "水平偏移",
     "box_vertical_offset": "垂直偏移",
-
     "section_box_shadow": "文本陰影",
     "box_shadow_position": "位置",
     "box_shadow_blur": "模糊",
     "box_shadow_spread": "模糊",
     "box_shadow_color": "顏色",
-
     "section_box_background": "背景",
     "box_bg_type": "類型",
     "box_bg_type_solid": "全填充",
@@ -297,7 +296,6 @@
     "box_bg_slice_right": "右側",
     "box_bg_slice_bottom": "底部",
     "box_bg_slice_left": "左側",
-
     "section_behaviour": "行為",
     "section_behaviour_desc": "自動清理和動畫",
     "section_animation": "動畫",
@@ -307,12 +305,10 @@
     "animation_interval_sentences": "句子",
     "animation_emit_event": "事件",
     "btn_copy_event_css": "復製事件 css",
-
     "section_cleanup": "清理",
     "cleanup_clear_after": "清除之後的文本",
     "cleanup_clear_animation_delay": "清除動畫延遲",
     "cleanup_replace_previous_sentence": "替換前一句",
-
     "section_effects": "效果",
     "section_effects_desc": "聲音和粒子",
     "section_audio": "音頻",
@@ -323,7 +319,6 @@
     "audio_params": "參數",
     "audio_detune": "降噪",
     "audio_playback": "回放",
-
     "section_particles": "粒子",
     "particles_first": "粒子 1",
     "particles_second": "粒子 2",
@@ -335,7 +330,6 @@
     "particles_direction_y": "Y",
     "particles_scale": "範圍",
     "particles_rotation": "旋轉",
-
     "section_css": "CSS 樣式"
   },
   "avatar": {

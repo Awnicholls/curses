@@ -7,6 +7,7 @@ import { RiCharacterRecognitionFill, RiUserVoiceFill } from "react-icons/ri";
 import { SiGooglechrome, SiMicrosoftedge } from "react-icons/si";
 import { useSnapshot } from "valtio";
 import { azureLanguages, deepGramLangs, nativeLangs } from "../../services/stt/stt_data";
+import { whisperStats } from "../../services/stt/services/whisper";
 import ServiceButton from "../service-button";
 import Inspector from "./components";
 import { InputCheckbox, InputMapObject, InputMappedGroupSelect, InputSelect, InputText, InputWebAudioInput } from "./components/input";
@@ -145,8 +146,10 @@ const Deepgram: FC = () => {
       library={deepGramLangs} />
 
     <InputSelect options={[
-      { label: 'Base', value: 'base' },
-      { label: 'Enhanced', value: 'enhanced' },
+      { label: 'Nova-3 (most accurate)', value: 'nova-3' },
+      { label: 'Nova-2', value: 'nova-2' },
+      { label: 'Enhanced (legacy)', value: 'enhanced' },
+      { label: 'Base (legacy)', value: 'base' },
     ]} label="stt.deepgram_quality" value={pr.tier} onValueChange={e => up("tier", e)} />
 
     <span className="text-base-content/60 text-xs">
@@ -234,10 +237,39 @@ const Whisper: FC = () => {
       <span className="link link-error link-hover text-xs" onClick={handleDelete}>{t('stt.whisper_delete')}</span>
     )}
     {error && <span className="text-error text-xs">{error}</span>}
+    <InputSelect options={[
+      { label: t('stt.whisper_quality_fast'), value: "fast" },
+      { label: t('stt.whisper_quality_balanced'), value: "balanced" },
+      { label: t('stt.whisper_quality_accurate'), value: "accurate" },
+    ]} label="stt.whisper_quality" value={pr.quality} onValueChange={e => up("quality", e as STT_State["whisper"]["quality"])} />
+    <Inspector.Description>{t('stt.whisper_quality_desc')}</Inspector.Description>
+    <InputCheckbox label="stt.whisper_interim" value={pr.interim} onChange={e => up("interim", e)} />
+    <InputCheckbox label="stt.whisper_vad" value={pr.vad} onChange={e => up("vad", e)} />
     <InputText label="stt.whisper_prompt" value={pr.prompt} onChange={e => up("prompt", e.target.value)} />
+    <Inspector.Description>{t('stt.whisper_prompt_desc')}</Inspector.Description>
     <InputText type="number" step="50" label="stt.whisper_pause" value={pr.pause} onChange={e => up("pause", e.target.value)} />
+    <InputText type="number" step="1" min="0" label="stt.whisper_threads" value={pr.threads} onChange={e => up("threads", e.target.value)} />
+    <Inspector.SubHeader>{t('stt.whisper_mic_title')}</Inspector.SubHeader>
+    <InputCheckbox label="stt.whisper_noise_suppression" value={pr.noiseSuppression} onChange={e => up("noiseSuppression", e)} />
+    <InputCheckbox label="stt.whisper_auto_gain" value={pr.autoGain} onChange={e => up("autoGain", e)} />
+    <InputCheckbox label="stt.whisper_echo_cancellation" value={pr.echoCancellation} onChange={e => up("echoCancellation", e)} />
     <Inspector.Description>{t('stt.whisper_notice')}</Inspector.Description>
   </>
+}
+
+// live performance numbers, shown while Whisper runs
+const WhisperStats: FC = () => {
+  const {t} = useTranslation();
+  const stats = useSnapshot(whisperStats);
+  if (!stats.running)
+    return null;
+  const slow = stats.rtf > 0.7 || stats.behind;
+  return <div className="text-xs flex flex-col gap-1 rounded-box bg-base-200 p-2">
+    <div className="flex justify-between"><span>{t('stt.whisper_stats_latency')}</span><span className="font-semibold">{stats.latencyMs} ms</span></div>
+    <div className="flex justify-between"><span>{t('stt.whisper_stats_load')}</span><span className={slow ? "font-semibold text-warning" : "font-semibold"}>{Math.round(stats.rtf * 100)}%</span></div>
+    <div className="flex justify-between"><span>{t('stt.whisper_stats_vad')}</span><span className="font-semibold">{stats.vad ? t('common.status_online') : t('common.status_offline')}</span></div>
+    {slow && <span className="text-warning">{t('stt.whisper_stats_slow')}</span>}
+  </div>
 }
 
 const WordsReplacementModal: FC = () => {
@@ -300,6 +332,7 @@ const Inspector_STT: FC = () => {
       </Inspector.Deactivatable>
 
       {data.data.backend !== STT_Backends.browser && <ServiceButton status={state.status} onStart={() => window.ApiServer.stt.start()} onStop={() => window.ApiServer.stt.stop()} />}
+      {data.data.backend === STT_Backends.whisper && <WhisperStats />}
       <div className="pt-8">
         <InputCheckbox label='stt.field_uwu_filter' onChange={e => up("uwu", e)} value={data.data.uwu} />
         <Inspector.Description>{t('stt.field_uwu_filter_desc')}</Inspector.Description>

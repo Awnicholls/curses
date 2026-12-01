@@ -62,10 +62,19 @@ export class STT_AzureService implements ISTTService {
     );
 
     this.#instance.sessionStarted = () => this.bindings.onStart();
-    this.#instance.sessionStopped = () => this.bindings.onStop();
+    // the session ending on its own (not through stop()) is unexpected - restart it
+    this.#instance.sessionStopped = () => this.bindings.onStop(undefined, { retry: !this.#stopping });
     this.#instance.canceled = (r, e) => {
-      if (e.errorCode === CancellationErrorCode.NoError) this.bindings.onStop();
-      else this.bindings.onStop(`${CancellationErrorCode[e.errorCode]}`);
+      if (this.#stopping) return;
+      if (e.errorCode === CancellationErrorCode.NoError)
+        return this.bindings.onStop(undefined, { retry: true });
+      // wrong key, region or settings won't fix themselves; network problems might
+      const fatal = [
+        CancellationErrorCode.AuthenticationFailure,
+        CancellationErrorCode.BadRequestParameters,
+        CancellationErrorCode.Forbidden,
+      ].includes(e.errorCode);
+      this.bindings.onStop(`[Azure] ${CancellationErrorCode[e.errorCode]}${e.errorDetails ? `: ${e.errorDetails}` : ""}`, { retry: !fatal });
     };
 
     this.#instance.recognizing = (s, e) => {
@@ -77,14 +86,19 @@ export class STT_AzureService implements ISTTService {
     this.#instance?.startContinuousRecognitionAsync();
   }
 
+  #stopping = false;
+
   stop(): void {
-    this.#instance?.stopContinuousRecognitionAsync(
+    if (this.#stopping) return;
+    this.#stopping = true;
+    const instance = this.#instance;
+    instance?.stopContinuousRecognitionAsync(
       () => {
-        this.#instance?.close();
+        instance?.close();
         this.bindings.onStop();
       },
-      (err) => {
-        // ignore results
+      () => {
+        instance?.close();
       }
     );
   }

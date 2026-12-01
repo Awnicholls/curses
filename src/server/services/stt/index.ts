@@ -28,6 +28,9 @@ const backends: {
   [STT_Backends.whisper]: STT_WhisperService
 };
 
+// waits between automatic restarts after an unexpected stop
+const RESTART_DELAYS_MS = [1000, 2000, 5000, 10_000, 30_000];
+
 class Service_STT implements IServiceInterface, ISTTReceiver {
   #serviceInstance?: ISpeechRecognitionService;
   #lastMessageState = {
@@ -55,9 +58,35 @@ class Service_STT implements IServiceInterface, ISTTReceiver {
     return window.ApiServer.state.services.stt.data;
   }
 
+  // --- supervisor: restart backends that stop unexpectedly ----------------
+  #wantRunning = false;      // the user asked for speech-to-text to run
+  #restartTimer?: number;
+  #restartAttempt = 0;
+  #connectedAt = 0;
+  #reconnectToast?: string | number;
+
   stop(): void {
-    this.#serviceInstance?.stop();
+    this.#wantRunning = false;
+    this.#cancelRestart();
+    this.#stopInstance();
     this.tryCancelSentence();
+    this.#setStatus(ServiceNetworkState.disconnected);
+  }
+
+  #stopInstance() {
+    const instance = this.#serviceInstance;
+    this.#serviceInstance = undefined;
+    try {
+      instance?.stop();
+      instance?.dispose();
+    } catch (error) {
+      console.warn("[STT] stop failed", error);
+    }
+  }
+
+  #cancelRestart() {
+    clearTimeout(this.#restartTimer);
+    this.#restartTimer = undefined;
   }
 
   toggleMute() {
@@ -186,8 +215,27 @@ class Service_STT implements IServiceInterface, ISTTReceiver {
 
   onStart(): void {
     this.#setStatus(ServiceNetworkState.connected);
+    this.#connectedAt = Date.now();
+    this.serviceState.error = "";
+    if (this.#reconnectToast !== undefined) {
+      toast.dismiss(this.#reconnectToast);
+      this.#reconnectToast = undefined;
+      toast.success("Speech-to-text reconnected", { autoClose: 3000 });
+    }
   }
-  onStop(error?: string | undefined): void {
+  onStop(error?: string, options?: { retry?: boolean }): void {
+    // a live caption must not stay frozen on screen while we're down
+    this.tryCancelSentence();
+    if (options?.retry && this.#wantRunning) {
+      this.#scheduleRestart(error);
+      return;
+    }
+    this.#wantRunning = false;
+    this.#cancelRestart();
+    if (this.#reconnectToast !== undefined) {
+      toast.dismiss(this.#reconnectToast);
+      this.#reconnectToast = undefined;
+    }
     if (error) {
       toast(error, { type: "error", autoClose: false });
       this.serviceState.error = error;
@@ -201,21 +249,68 @@ class Service_STT implements IServiceInterface, ISTTReceiver {
     this.#sendFinal(value);
   }
 
+  #scheduleRestart(error?: string) {
+    this.#stopInstance();
+    // a session that ran for a while counts as healthy: start backing off again
+    if (this.#connectedAt && Date.now() - this.#connectedAt > 60_000)
+      this.#restartAttempt = 0;
+    this.#connectedAt = 0;
+    const delay = RESTART_DELAYS_MS[Math.min(this.#restartAttempt, RESTART_DELAYS_MS.length - 1)];
+    this.#restartAttempt++;
+    this.serviceState.error = error ?? "";
+    this.#setStatus(ServiceNetworkState.connecting);
+    console.warn(`[STT] stopped unexpectedly (${error ?? "no reason"}), restarting in ${delay} ms`);
+    if (this.#reconnectToast === undefined)
+      this.#reconnectToast = toast(`Speech-to-text interrupted${error ? `: ${error}` : ""}. Reconnecting...`, { type: "warning", autoClose: false });
+    this.#cancelRestart();
+    this.#restartTimer = setTimeout(() => {
+      this.#restartTimer = undefined;
+      if (this.#wantRunning)
+        this.#startInstance();
+    }, delay) as unknown as number;
+  }
+
   start() {
     this.stop();
     this.serviceState.error = "";
+    this.#restartAttempt = 0;
+    this.#wantRunning = true;
+    this.#startInstance();
+  }
 
+  #startInstance() {
     let backend = this.data.backend;
-    if (!(backend in backends) || !backends[backend]) {
+    const serviceConstructor = backends[backend];
+    if (!serviceConstructor) {
+      this.#wantRunning = false;
       return;
     }
 
-    const serviceConstructor = backends[backend];
-    if (!serviceConstructor)
-      return;
-    this.#serviceInstance = new serviceConstructor(this);
+    // Each instance reports through its own receiver, so late callbacks from an
+    // instance that was already replaced (e.g. its "stopped" after a restart)
+    // can't change the state of the current one.
+    let instance: ISpeechRecognitionService | undefined;
+    const isCurrent = () => instance !== undefined && instance === this.#serviceInstance;
+    const receiver: ISTTReceiver = {
+      onStart: () => isCurrent() && this.onStart(),
+      onStop: (error, options) => {
+        if (!isCurrent()) return;
+        this.#serviceInstance = undefined;
+        this.onStop(error, options);
+      },
+      onInterim: value => isCurrent() && this.onInterim(value),
+      onFinal: value => isCurrent() && this.onFinal(value),
+    };
+    instance = new serviceConstructor(receiver);
+    this.#serviceInstance = instance;
     this.#setStatus(ServiceNetworkState.connecting);
-    this.#serviceInstance.start(this.data);
+    try {
+      const pending = instance.start(this.data) as unknown;
+      if (pending instanceof Promise)
+        pending.catch(error => receiver.onStop(String(error?.message ?? error), { retry: true }));
+    } catch (error) {
+      receiver.onStop(String((error as Error)?.message ?? error), { retry: true });
+    }
   }
 }
 
