@@ -6,6 +6,7 @@ pub mod uberduck_tts;
 pub mod keyboard;
 pub mod uwu;
 pub mod whisper;
+pub mod logger;
 // pub mod translate;
 
 pub struct AppConfiguration {

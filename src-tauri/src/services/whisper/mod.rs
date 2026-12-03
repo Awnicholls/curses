@@ -104,6 +104,9 @@ async fn download_model<R: Runtime>(app: AppHandle<R>, state: State<'_, WhisperP
     inner.start_download(&id)?;
     let result = download::download(&app, MODEL_REPO, &format!("ggml-{id}.bin"), &path, Some(&id)).await;
     inner.end_download(&id);
+    if let Err(e) = &result {
+        log::error!("model {id} download failed: {e}");
+    }
     result
 }
 
@@ -116,7 +119,7 @@ fn ensure_vad<R: Runtime>(app: AppHandle<R>, inner: Arc<Inner>) {
     }
     tauri::async_runtime::spawn(async move {
         if let Err(e) = download::download(&app, VAD_REPO, VAD_MODEL_FILE, &path, None).await {
-            eprintln!("[whisper] VAD model download failed: {e}");
+            log::warn!("voice detection model download failed (transcription works without it): {e}");
         }
         inner.end_download(VAD_MODEL_FILE);
     });

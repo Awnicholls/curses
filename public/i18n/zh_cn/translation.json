@@ -104,7 +104,8 @@
     "whisper_stats_load": "Processing load",
     "whisper_stats_vad": "Voice detection",
     "whisper_stats_slow": "Your CPU is struggling to keep up. Pick a smaller model, use the Fast quality, or turn off live text.",
-    "whisper_notice": "English only. Runs on your CPU on this computer - no internet or API key needed once the model is downloaded, and your GPU is left for VRChat and OBS. Text appears live while you speak and is finalised when you pause. Bigger models are more accurate but slower; if captions lag, pick a smaller model."
+    "whisper_notice": "English only. Runs on your CPU on this computer - no internet or API key needed once the model is downloaded, and your GPU is left for VRChat and OBS. Text appears live while you speak and is finalised when you pause. Bigger models are more accurate but slower; if captions lag, pick a smaller model.",
+    "open_logs": "Open log folder (send curses.log when reporting a problem)"
   },
   "tts": {
     "title": "文本转语音",

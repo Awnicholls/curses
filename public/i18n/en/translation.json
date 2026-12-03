@@ -114,7 +114,8 @@
     "whisper_stats_latency": "Delay after you stop talking",
     "whisper_stats_load": "Processing load",
     "whisper_stats_vad": "Voice detection",
-    "whisper_stats_slow": "Your CPU is struggling to keep up. Pick a smaller model, use the Fast quality, or turn off live text."
+    "whisper_stats_slow": "Your CPU is struggling to keep up. Pick a smaller model, use the Fast quality, or turn off live text.",
+    "open_logs": "Open log folder (send curses.log when reporting a problem)"
   },
   "tts": {
     "title": "Text to speech",

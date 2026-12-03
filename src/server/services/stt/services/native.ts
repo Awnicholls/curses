@@ -16,11 +16,13 @@ const WARN_AFTER_FAILED_RESTARTS = 10;
 const IDLE_RECYCLE_MS = 120_000;
 // Also recycle very long sessions so the results list doesn't grow forever.
 const MAX_SESSION_MS = 10 * 60_000;
-// Shown when the engine fails over and over without ever recognising anything
-// (e.g. macOS WebKit, or Windows with online speech recognition turned off).
-const NOT_AVAILABLE_MESSAGE = navigator.userAgent.includes("Mac")
-  ? "Native speech recognition isn't available in the app on macOS. Use Whisper (local) or Browser instead."
-  : "Native speech recognition couldn't connect. Check that \"Online speech recognition\" is on in Windows Settings > Privacy & security > Speech, or use Whisper (local) / Browser.";
+// Shown when the engine fails over and over without ever recognising anything.
+// Inside the desktop app this is expected: the app's webview (WebView2 on
+// Windows, WebKit on macOS) has no speech recognition service at all - the
+// Windows "Online speech recognition" setting doesn't change that.
+const NOT_AVAILABLE_MESSAGE = (window as any).__TAURI_INTERNALS__
+  ? "Native speech recognition doesn't work inside the Curses app (the app's built-in browser has no speech service). Use Whisper (local), or Browser to run it in Chrome/Edge."
+  : "Speech recognition isn't available in this browser. Use Chrome or Edge.";
 
 export class STT_NativeService implements ISTTService {
   constructor(private bindings: ISTTReceiver) {}
@@ -69,7 +71,9 @@ export class STT_NativeService implements ISTTService {
       return this.bindings.onStop("Options missing");
 
     const sp = window.webkitSpeechRecognition || window.SpeechRecognition;
-    if (!sp)
+    // the app's webview never has a working speech service - say so right away
+    // instead of after several failed attempts
+    if (!sp || (window as any).__TAURI_INTERNALS__)
       return this.bindings.onStop(NOT_AVAILABLE_MESSAGE);
 
     // ask for the microphone up front: the speech engine doesn't always

@@ -8,6 +8,8 @@ import { SiGooglechrome, SiMicrosoftedge } from "react-icons/si";
 import { useSnapshot } from "valtio";
 import { azureLanguages, deepGramLangs, nativeLangs } from "../../services/stt/stt_data";
 import { whisperStats } from "../../services/stt/services/whisper";
+import { openLogFolder } from "@/utils/logger";
+import { toast } from "react-toastify";
 import ServiceButton from "../service-button";
 import Inspector from "./components";
 import { InputCheckbox, InputMapObject, InputMappedGroupSelect, InputSelect, InputText, InputWebAudioInput } from "./components/input";
@@ -333,6 +335,7 @@ const Inspector_STT: FC = () => {
 
       {data.data.backend !== STT_Backends.browser && <ServiceButton status={state.status} onStart={() => window.ApiServer.stt.start()} onStop={() => window.ApiServer.stt.stop()} />}
       {data.data.backend === STT_Backends.whisper && <WhisperStats />}
+      <span className="link link-hover text-xs text-base-content/60" onClick={() => openLogFolder().catch(e => toast.error(String(e)))}>{t('stt.open_logs')}</span>
       <div className="pt-8">
         <InputCheckbox label='stt.field_uwu_filter' onChange={e => up("uwu", e)} value={data.data.uwu} />
         <Inspector.Description>{t('stt.field_uwu_filter_desc')}</Inspector.Description>

@@ -37,6 +37,7 @@
     "uberduck-tts:default",
     "keyboard:default",
     "uwu:default",
-    "whisper:default"
+    "whisper:default",
+    "logger:default"
   ]
 }

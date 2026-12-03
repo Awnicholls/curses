@@ -20,7 +20,8 @@ fn main() {
             .plugin("uberduck-tts", inlined(&["speak", "get_voices"]))
             .plugin("keyboard", inlined(&["start_tracking", "stop_tracking"]))
             .plugin("uwu", inlined(&["translate"]))
-            .plugin("whisper", inlined(&["list_models", "download_model", "delete_model", "load_model", "unload_model", "cancel", "transcribe"])),
+            .plugin("whisper", inlined(&["list_models", "download_model", "delete_model", "load_model", "unload_model", "cancel", "transcribe"]))
+            .plugin("logger", inlined(&["write", "log_path", "open_folder"])),
     )
     .expect("failed to run tauri-build");
 }

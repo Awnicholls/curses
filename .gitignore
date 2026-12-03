@@ -133,3 +133,8 @@ src/generated/prisma/**/*.map
 !.yarn/sdks
 !.yarn/versions
 /ARCHITECTURE.md
+/AGENTS.md
+/CLAUDE.md
+/.github/copilot-instructions.md
+/.github/git-commit-instructions.md
+/IMPROVEMENT_PLAN.md

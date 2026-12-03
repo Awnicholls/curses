@@ -2,6 +2,7 @@
 //! decoding settings and result filtering. Nothing in here knows about Tauri.
 
 use std::{
+    ffi::c_void,
     panic::{catch_unwind, AssertUnwindSafe},
     path::{Path, PathBuf},
     sync::{
@@ -144,6 +145,7 @@ impl Engine {
         }
         // free the previous model before loading another one
         *slot = None;
+        let started = Instant::now();
         if !path.exists() {
             return Err("Model is not downloaded".into());
         }
@@ -152,11 +154,13 @@ impl Engine {
         params.flash_attn(true);
         let path_str = path.to_str().ok_or("Invalid model path")?;
         let ctx = WhisperContext::new_with_params(path_str, params).map_err(|e| {
+            log::error!("failed to load model {id} from {}: {e}", path.display());
             format!("Failed to load the model ({e}). The file may be damaged - delete it and download it again.")
         })?;
         let ctx = Arc::new(ctx);
         let state = ctx.create_state().map_err(|e| format!("Failed to prepare the model: {e}"))?;
         *slot = Some(LoadedModel { id: id.to_string(), ctx, state });
+        log::info!("loaded model {id} in {} ms ({} threads)", started.elapsed().as_millis(), thread_count(0));
         Ok(())
     }
 
@@ -170,6 +174,7 @@ impl Engine {
         if guard.is_none() {
             let path = self.vad_path();
             if !path.exists() {
+                log::warn!("voice detection model not downloaded yet - transcribing without it");
                 return None; // still downloading, or offline
             }
             let mut params = WhisperVadContextParams::new();
@@ -177,8 +182,12 @@ impl Engine {
             params.set_n_threads(1);
             params.set_use_gpu(false);
             match WhisperVadContext::new(path.to_str()?, params) {
-                Ok(vad) => *guard = Some(vad),
-                Err(_) => {
+                Ok(vad) => {
+                    log::info!("voice detection (Silero VAD) loaded");
+                    *guard = Some(vad)
+                }
+                Err(e) => {
+                    log::error!("voice detection model failed to load, continuing without it: {e}");
                     self.vad_broken.store(true, Ordering::Relaxed);
                     return None;
                 }
@@ -191,7 +200,19 @@ impl Engine {
         params.set_min_speech_duration(200);
         params.set_min_silence_duration(150);
         params.set_speech_pad(30);
-        let segments = catch_unwind(AssertUnwindSafe(|| vad.segments_from_samples(params, samples))).ok()?.ok()?;
+        let segments = match catch_unwind(AssertUnwindSafe(|| vad.segments_from_samples(params, samples))) {
+            Ok(Ok(segments)) => segments,
+            Ok(Err(e)) => {
+                log::warn!("voice detection failed on this phrase: {e}");
+                return None;
+            }
+            Err(_) => {
+                log::error!("voice detection crashed; it's turned off until the app restarts");
+                self.vad_broken.store(true, Ordering::Relaxed);
+                *guard = None;
+                return None;
+            }
+        };
 
         let mut start: Option<f32> = None;
         let mut end: f32 = 0.0;
@@ -248,6 +269,7 @@ impl Engine {
             Ok(result) => result?,
             Err(_) => {
                 // the state may be broken - reload the model on the next phrase
+                log::error!("whisper panicked while transcribing; the model will be reloaded");
                 *guard = None;
                 return Err("Whisper crashed on this phrase; the model will be reloaded".into());
             }
@@ -269,6 +291,33 @@ impl Gens {
     fn cancelled(&self, interim: bool) -> bool {
         self.all.load(Ordering::SeqCst) != self.all_start
             || (interim && self.interim.load(Ordering::SeqCst) != self.interim_start)
+    }
+}
+
+struct AbortCheck<'a> {
+    gens: &'a Gens,
+    interim: bool,
+}
+
+unsafe extern "C" fn abort_trampoline(data: *mut c_void) -> bool {
+    if data.is_null() {
+        return false;
+    }
+    let check = &*(data as *const AbortCheck);
+    check.gens.cancelled(check.interim)
+}
+
+/// Readable reason for whisper.cpp's numeric errors (whisper_full_with_state).
+fn whisper_error_reason(error: &whisper_rs::WhisperError) -> String {
+    let text = error.to_string();
+    let code = text.rsplit(':').next().and_then(|c| c.trim().parse::<i32>().ok());
+    match code {
+        Some(-1) => "could not prepare the audio (mel spectrogram)".into(),
+        Some(-2) => "could not detect the language".into(),
+        Some(-3) | Some(-4) | Some(-5) => "the audio is too long for the model".into(),
+        Some(-6) => "could not encode the audio (error -6)".into(),
+        Some(-7) | Some(-8) => "could not decode the audio".into(),
+        _ => text,
     }
 }
 
@@ -331,18 +380,31 @@ fn decode(model: &mut LoadedModel, opts: &TranscribeOptions, samples: &[f32], ge
     params.set_print_realtime(false);
     params.set_print_timestamps(false);
 
-    let all = gens.all.clone();
-    let interim_gen = gens.interim.clone();
-    let (all_start, interim_start) = (gens.all_start, gens.interim_start);
-    params.set_abort_callback_safe(move || {
-        all.load(Ordering::SeqCst) != all_start || (interim && interim_gen.load(Ordering::SeqCst) != interim_start)
-    });
+    // Cancellation check, polled by whisper.cpp while it works. Not using
+    // whisper-rs' `set_abort_callback_safe`: in 0.16 its trampoline reads the
+    // double-boxed closure as if it were the closure itself, so the check reads
+    // garbage and randomly aborts (whisper.cpp then reports error -6, "failed to
+    // encode"). `check` lives on this stack frame until `full` returns.
+    let check = AbortCheck { gens, interim };
+    unsafe {
+        params.set_abort_callback(Some(abort_trampoline));
+        params.set_abort_callback_user_data(&check as *const AbortCheck as *mut c_void);
+    }
 
-    if let Err(e) = model.state.full(params, samples) {
+    let result = model.state.full(params, samples);
+    drop(check);
+    if let Err(e) = result {
         if gens.cancelled(interim) {
             return Ok(None);
         }
-        return Err(format!("Transcription failed: {e}"));
+        let reason = whisper_error_reason(&e);
+        log::error!(
+            "transcription failed: {reason} ({e}); model {}, {} ms of audio, audio_ctx {audio_ctx}, final {}",
+            model.id,
+            samples.len() * 1000 / SAMPLE_RATE,
+            opts.is_final
+        );
+        return Err(format!("Transcription failed: {reason}"));
     }
     if gens.cancelled(interim) {
         return Ok(None);
@@ -478,7 +540,27 @@ fn is_periodic(unit: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::collapse_repeats;
+    use super::{abort_trampoline, collapse_repeats, AbortCheck, Gens};
+    use std::{
+        ffi::c_void,
+        sync::{atomic::{AtomicU64, Ordering}, Arc},
+    };
+
+    #[test]
+    fn abort_check_only_fires_when_cancelled() {
+        let all = Arc::new(AtomicU64::new(7));
+        let interim = Arc::new(AtomicU64::new(3));
+        let gens = Gens { all: all.clone(), interim: interim.clone(), all_start: 7, interim_start: 3 };
+        let live = AbortCheck { gens: &gens, interim: true };
+        let fin = AbortCheck { gens: &gens, interim: false };
+        let call = |c: &AbortCheck| unsafe { abort_trampoline(c as *const AbortCheck as *mut c_void) };
+        assert!(!call(&live) && !call(&fin));
+        interim.fetch_add(1, Ordering::SeqCst);
+        assert!(call(&live), "live text is cancelled");
+        assert!(!call(&fin), "final text keeps going");
+        all.fetch_add(1, Ordering::SeqCst);
+        assert!(call(&fin), "stop cancels everything");
+    }
 
     #[test]
     fn keeps_normal_text() {

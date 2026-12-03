@@ -3,6 +3,9 @@ import { toast } from "react-toastify";
 import { proxy } from "valtio";
 import { STT_State } from "../schema";
 import { ISTTReceiver, ISTTService } from "../types";
+import { createLogger } from "@/utils/logger";
+
+const log = createLogger("whisper");
 
 // Local Whisper speech-to-text (whisper.cpp in the Tauri backend), English only,
 // with live text. Built to share a machine with VRChat/a game and OBS, so it is
@@ -99,7 +102,10 @@ export class STT_WhisperService implements ISTTService {
   #rate = TARGET_RATE;
   #frameSize = 480;
   #watchdog?: number;
+  #audioCheck?: number;
   #lastFrameAt = 0;
+  #frameCount = 0;
+  #peakRms = 0;
   #onDeviceChange?: () => void;
 
   // high-pass filter state for the energy detector (ignores hum and rumble)
@@ -151,14 +157,21 @@ export class STT_WhisperService implements ISTTService {
     if (!model.trim())
       return this.bindings.onStop("Options missing");
     clearTimeout(unloadTimer);
+    const w = state.whisper;
+    log.info(`starting: model ${model}, quality ${w.quality}, threads ${w.threads || "auto"}, live text ${w.interim ? "on" : "off"}, voice detection ${w.vad ? "on" : "off"}, pause ${w.pause} ms`);
 
     try {
       const models = await invoke<{ id: string, downloaded: boolean }[]>("plugin:whisper|list_models");
-      if (!models.find(m => m.id === model)?.downloaded)
+      if (!models.find(m => m.id === model)?.downloaded) {
+        log.warn(`model ${model} is not downloaded`);
         return this.bindings.onStop("[Whisper] Download the selected model first");
+      }
       // load the model now so the first phrase isn't delayed by it
+      const loadStart = performance.now();
       await invoke("plugin:whisper|load_model", { id: model });
+      log.info(`model ready in ${Math.round(performance.now() - loadStart)} ms`);
     } catch (error) {
+      log.error("model failed to load:", error);
       return this.bindings.onStop(`[Whisper] ${error}`);
     }
 
@@ -166,6 +179,7 @@ export class STT_WhisperService implements ISTTService {
       await this.#openAudio(state.whisper);
     } catch (error) {
       this.#closeAudio();
+      log.error("microphone could not be opened:", error);
       // the microphone may come back (unplugged, in use by another app)
       return this.bindings.onStop(`[Whisper] Microphone unavailable: ${(error as Error)?.message ?? error}`, { retry: true });
     }
@@ -179,7 +193,25 @@ export class STT_WhisperService implements ISTTService {
     }, 1000) as unknown as number;
     whisperStats.running = true;
     whisperStats.vad = !!this.state.vad;
+    this.#audioCheck = setTimeout(() => this.#reportAudio(), 5000) as unknown as number;
+    log.info("listening");
     this.bindings.onStart();
+  }
+
+  // A few seconds in: is audio arriving, and is it more than silence? The most
+  // common "nothing happens" causes are a muted/wrong microphone or a missing
+  // microphone permission, which give a stream of zeros rather than an error.
+  #reportAudio() {
+    if (!this.#running)
+      return;
+    const peak = this.#peakRms;
+    log.info(`audio check: ${this.#frameCount} frames received, loudest level ${peak.toFixed(4)}, noise floor ${this.#noiseFloor.toFixed(4)}, speech threshold ${Math.max(MIN_THRESHOLD, this.#noiseFloor * 3).toFixed(4)}`);
+    if (this.#frameCount === 0)
+      log.error("no audio frames are arriving from the microphone");
+    else if (peak < 0.0005)
+      log.warn("the microphone is completely silent - check it isn't muted, that the right device is selected, and that the app has microphone permission");
+    else if (peak < MIN_THRESHOLD)
+      log.warn("the microphone is very quiet - speech may not be detected; raise the mic gain or turn on automatic gain");
   }
 
   stop(): void {
@@ -194,6 +226,11 @@ export class STT_WhisperService implements ISTTService {
   #shutdown(error?: string, retry = false) {
     const wasRunning = this.#running;
     this.#running = false;
+    if (wasRunning) {
+      if (error) log.warn(`stopping: ${error}${retry ? " (will restart)" : ""}`);
+      else log.info("stopped");
+    }
+    clearTimeout(this.#audioCheck);
     clearInterval(this.#watchdog);
     this.#watchdog = undefined;
     this.#closeAudio();
@@ -232,6 +269,7 @@ export class STT_WhisperService implements ISTTService {
     }
     this.#stream ??= await navigator.mediaDevices.getUserMedia({ audio: base });
     const track = this.#stream.getAudioTracks()[0];
+    log.info(`microphone: "${track?.label || "unknown"}" (${device && device !== "default" ? "selected" : "default"} device), settings ${JSON.stringify(track?.getSettings?.() ?? {})}`);
     track?.addEventListener("ended", () => this.#fail("Microphone disconnected", true));
 
     if (device && device !== "default") {
@@ -249,6 +287,7 @@ export class STT_WhisperService implements ISTTService {
       this.#context = new AudioContext({ sampleRate: TARGET_RATE, latencyHint: "playback" });
       this.#source = this.#context.createMediaStreamSource(this.#stream);
     } catch (error) {
+      log.warn("16 kHz audio context not supported, resampling in code:", error);
       await this.#context?.close().catch(() => {});
       this.#context = new AudioContext({ latencyHint: "playback" });
       this.#source = this.#context.createMediaStreamSource(this.#stream);
@@ -288,6 +327,7 @@ export class STT_WhisperService implements ISTTService {
     this.#source.connect(this.#node);
     // the node outputs silence; it's connected so the engine keeps it running
     this.#node.connect(this.#context.destination);
+    log.info(`audio: ${this.#rate} Hz context (${this.#context.state}), capture via ${this.#context.audioWorklet ? "AudioWorklet" : "ScriptProcessor"}`);
   }
 
   #closeAudio() {
@@ -322,6 +362,7 @@ export class STT_WhisperService implements ISTTService {
     if (!this.#running)
       return;
     this.#lastFrameAt = performance.now();
+    this.#frameCount++;
     const samples = this.#rate === TARGET_RATE ? raw : downsample(raw, this.#rate, TARGET_RATE);
     if (!samples.length)
       return;
@@ -337,6 +378,8 @@ export class STT_WhisperService implements ISTTService {
       sum += y * y;
     }
     const frame: Frame = { samples, rms: Math.sqrt(sum / samples.length) };
+    if (frame.rms > this.#peakRms)
+      this.#peakRms = frame.rms;
     const frameMs = (samples.length / TARGET_RATE) * 1000;
     this.#detect(frame, frameMs);
   }
@@ -490,7 +533,7 @@ export class STT_WhisperService implements ISTTService {
       whisperStats.behind = false;
     this.#runningJob = job;
     this.#execute(job)
-      .catch(error => console.warn("[Whisper]", error))
+      .catch(error => log.error("job failed:", error))
       .finally(() => {
         this.#runningJob = undefined;
         this.#pump();
@@ -511,6 +554,10 @@ export class STT_WhisperService implements ISTTService {
       return;
 
     whisperStats.inferMs = result.infer_ms;
+    if (isFinal)
+      log.info(`final: ${result.audio_ms} ms of audio in ${result.infer_ms} ms, ${result.speech ? `${result.text.length} chars` : "not speech"} (no-speech ${result.no_speech.toFixed(2)}, confidence ${result.avg_logprob.toFixed(2)}), ${job.phraseIds.length} phrase(s), delay ${Date.now() - job.endedAt} ms`);
+    else
+      log.debug(`live: ${result.audio_ms} ms in ${result.infer_ms} ms, speech ${result.speech}`);
     if (isFinal) {
       whisperStats.rtf = result.audio_ms ? +(result.infer_ms / result.audio_ms).toFixed(2) : 0;
       whisperStats.latencyMs = Date.now() - job.endedAt;
@@ -523,10 +570,14 @@ export class STT_WhisperService implements ISTTService {
       // the same noise doesn't keep starting phrases (and costing CPU).
       const level = job.frames.reduce((s, f) => s + f.rms, 0) / Math.max(1, job.frames.length);
       this.#rejectLevel = Math.min(MAX_REJECT_LEVEL, Math.max(this.#rejectLevel, level * 1.2));
+      if (isFinal)
+        log.info(`ignored noise (level ${level.toFixed(4)}); similar sounds will be ignored for a while`);
     } else if (result.speech) {
       job.phraseIds.forEach(id => this.#confirmed.add(id));
     }
     const text = cleanText(result.text);
+    if (result.text && !text)
+      log.info(`dropped likely made-up text: "${result.text}"`);
 
     if (!isFinal) {
       if (phraseId <= this.#finalizedId || !text || text === this.#lastInterim)
@@ -586,12 +637,11 @@ export class STT_WhisperService implements ISTTService {
     } catch (error) {
       const message = String(error);
       // a missing or broken model won't fix itself; anything else gets a few chances
+      log.error(`transcription error (${isFinal ? "final" : "live"}, ${frames.length * FRAME_MS} ms of audio): ${message}`);
       if (/not downloaded|Failed to load|Unknown model/i.test(message)) {
         this.#fail(message, false);
       } else if (++this.#errors >= MAX_ERRORS_IN_A_ROW) {
-        this.#fail(message, true);
-      } else {
-        console.warn("[Whisper] phrase skipped:", message);
+        this.#fail(`${message} (${MAX_ERRORS_IN_A_ROW} errors in a row)`, true);
       }
       return undefined;
     }

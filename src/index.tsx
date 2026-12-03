@@ -1,4 +1,5 @@
 // import "./wdyr"
+import { installGlobalLogging } from "./utils/logger";
 import ReactDOM           from "react-dom/client";
 import "./style.css";
 import ApiServer          from "./server";
@@ -63,6 +64,8 @@ function renderView(view: ReactNode) {
 const LazyServerView = React.lazy(() => import("./server/ui/editor-view"));
 
 (async function () {
+  // errors and warnings also go to the app's log file (desktop app only)
+  installGlobalLogging();
   window.Config = new AppConfiguration();
   window.ApiShared = new ApiShared();
   window.ApiClient = new ApiClient();

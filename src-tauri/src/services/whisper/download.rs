@@ -75,6 +75,11 @@ pub async fn download<R: Runtime>(app: &AppHandle<R>, repo: &str, file: &str, pa
         .map_err(|e| e.to_string())?;
     let expected = expected(&client, repo, file).await;
     let url = format!("https://huggingface.co/{repo}/resolve/main/{file}");
+    log::info!(
+        "downloading {file} (expected {} bytes, checksum {})",
+        expected.size.map_or("?".into(), |s| s.to_string()),
+        if expected.sha256.is_some() { "known" } else { "unknown" }
+    );
     let tmp = path.with_extension("bin.part");
 
     let mut last_error = String::new();
@@ -87,7 +92,10 @@ pub async fn download<R: Runtime>(app: &AppHandle<R>, repo: &str, file: &str, pa
                 last_error.clear();
                 break;
             }
-            Err(e) => last_error = e,
+            Err(e) => {
+                log::warn!("download of {file} failed (attempt {}/{ATTEMPTS}): {e}", attempt + 1);
+                last_error = e
+            }
         }
     }
     if !last_error.is_empty() {
@@ -96,16 +104,19 @@ pub async fn download<R: Runtime>(app: &AppHandle<R>, repo: &str, file: &str, pa
 
     let size = tokio::fs::metadata(&tmp).await.map_err(|e| e.to_string())?.len();
     if expected.size.is_some_and(|s| s != size) {
+        log::error!("download of {file} incomplete: got {size} bytes, expected {:?}", expected.size);
         let _ = tokio::fs::remove_file(&tmp).await;
         return Err("Download was incomplete, please try again".into());
     }
     if let Some(want) = &expected.sha256 {
         if &sha256_file(&tmp).await? != want {
+            log::error!("download of {file} failed the checksum check");
             let _ = tokio::fs::remove_file(&tmp).await;
             return Err("Downloaded file was damaged, please try again".into());
         }
     }
     tokio::fs::rename(&tmp, path).await.map_err(|e| e.to_string())?;
+    log::info!("downloaded {file} ({size} bytes)");
     Ok(())
 }
 

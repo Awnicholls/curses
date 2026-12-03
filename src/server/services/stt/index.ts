@@ -10,6 +10,9 @@ import { STT_NativeService } from "./services/native";
 import { STT_SpeechlyService } from "./services/speechly";
 import { STT_WhisperService } from "./services/whisper";
 import {invoke} from "@tauri-apps/api/core";
+import { createLogger } from "@/utils/logger";
+
+const log = createLogger("stt");
 import {
   ISTTReceiver,
   ISTTServiceConstructor,
@@ -214,6 +217,7 @@ class Service_STT implements IServiceInterface, ISTTReceiver {
   }
 
   onStart(): void {
+    log.info(`${this.data.backend} started`);
     this.#setStatus(ServiceNetworkState.connected);
     this.#connectedAt = Date.now();
     this.serviceState.error = "";
@@ -224,6 +228,10 @@ class Service_STT implements IServiceInterface, ISTTReceiver {
     }
   }
   onStop(error?: string, options?: { retry?: boolean }): void {
+    if (error)
+      log.warn(`${this.data.backend} stopped: ${error}${options?.retry && this.#wantRunning ? " (restarting)" : ""}`);
+    else
+      log.info(`${this.data.backend} stopped`);
     // a live caption must not stay frozen on screen while we're down
     this.tryCancelSentence();
     if (options?.retry && this.#wantRunning) {
@@ -259,7 +267,7 @@ class Service_STT implements IServiceInterface, ISTTReceiver {
     this.#restartAttempt++;
     this.serviceState.error = error ?? "";
     this.#setStatus(ServiceNetworkState.connecting);
-    console.warn(`[STT] stopped unexpectedly (${error ?? "no reason"}), restarting in ${delay} ms`);
+    log.warn(`restarting ${this.data.backend} in ${delay} ms (attempt ${this.#restartAttempt})`);
     if (this.#reconnectToast === undefined)
       this.#reconnectToast = toast(`Speech-to-text interrupted${error ? `: ${error}` : ""}. Reconnecting...`, { type: "warning", autoClose: false });
     this.#cancelRestart();
@@ -271,6 +279,7 @@ class Service_STT implements IServiceInterface, ISTTReceiver {
   }
 
   start() {
+    log.info(`start requested: ${this.data.backend}`);
     this.stop();
     this.serviceState.error = "";
     this.#restartAttempt = 0;

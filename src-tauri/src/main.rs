@@ -92,6 +92,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![get_port, get_native_features, app_close])
+        // first, so everything after it can log to the file
+        .plugin(services::logger::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
