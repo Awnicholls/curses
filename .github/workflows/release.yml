@@ -1,30 +1,101 @@
-name: 'release'
+name: release
+
+# Every push to main builds the Windows app and publishes a release with a new
+# version. The version comes from the git tags (the last vX.Y.Z tag + 1 patch),
+# so nothing has to be committed back to the repo:
+#   - put "#minor" or "#major" in any commit message of the push to bump those
+#     instead (rules for writing messages: .github/git-commit-instructions.md)
+#   - "[skip ci]" in the last commit message skips the release
+#   - or raise the version in src-tauri/Cargo.toml: if it's higher than the last
+#     tag, it's used as-is
+# It can also be run by hand from the Actions tab, choosing the bump.
 
 on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - '.idea/**'
+      - '.gitignore'
   workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump'
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+# one release at a time; a newer push waits for the running one (and replaces
+# any older push that's still waiting), so versions never clash
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  build:
+  release:
+    runs-on: windows-latest
     permissions:
       contents: write
-    strategy:
-      fail-fast: false
-
-    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          # full history and tags, to find the last version
+          fetch-depth: 0
+
+      - name: work out the version
+        id: version
+        env:
+          # every commit in the push counts, not just the last one
+          COMMIT_MSGS: ${{ join(github.event.commits.*.message, ' ') }}
+          INPUT_BUMP: ${{ github.event.inputs.bump }}
+        run: |
+          git fetch --tags --force
+          last=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+          last=${last#v}
+          last=${last:-0.0.0}
+          cargo=$(sed -n 's/^version = "\([0-9.]*\)".*/\1/p' src-tauri/Cargo.toml | head -n1)
+
+          # commit message rules: .github/git-commit-instructions.md
+          bump=${INPUT_BUMP:-patch}
+          if printf '%s' "$COMMIT_MSGS" | grep -Eq '(^|[[:space:]])#major([[:space:]]|$)'; then
+            bump=major
+          elif printf '%s' "$COMMIT_MSGS" | grep -Eq '(^|[[:space:]])#minor([[:space:]]|$)'; then
+            bump=minor
+          fi
+
+          IFS=. read -r major minor patch <<< "$last"
+          case "$bump" in
+            major) next="$((major + 1)).0.0" ;;
+            minor) next="$major.$((minor + 1)).0" ;;
+            *)     next="$major.$minor.$((patch + 1))" ;;
+          esac
+
+          # a version set by hand in Cargo.toml wins when it's ahead of the tags
+          if [ -n "$cargo" ] && [ "$cargo" != "$last" ] && [ "$(printf '%s\n%s\n' "$last" "$cargo" | sort -V | tail -n1)" = "$cargo" ]; then
+            next=$cargo
+          fi
+
+          if git rev-parse -q --verify "refs/tags/v$next" >/dev/null; then
+            echo "::error::Tag v$next already exists"
+            exit 1
+          fi
+          echo "last release: $last, Cargo.toml: $cargo, bump: $bump -> $next"
+          echo "value=$next" >> "$GITHUB_OUTPUT"
+
+      - name: set the version in Cargo.toml
+        run: |
+          sed -i '0,/^version = ".*"/s//version = "${{ steps.version.outputs.value }}"/' src-tauri/Cargo.toml
+          grep -m1 '^version' src-tauri/Cargo.toml
+
       - name: setup node
         uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: enable corepack (yarn)
         run: corepack enable
-      - uses: SebRollen/toml-action@v1.0.1
-        id: version
-        with:
-          file: 'src-tauri/Cargo.toml'
-          field: 'package.version'
-      - run: echo ${{steps.version.outputs.value}}
       - name: setup rust
         uses: dtolnay/rust-toolchain@stable
       - name: cache rust build
@@ -38,8 +109,8 @@ jobs:
       - name: compile
         run: yarn build
         env:
-          CURSES_TWITCH_CLIENT_ID: ${{secrets.CURSES_TWITCH_CLIENT_ID}}
-          CURSES_TWITCH_CLIENT_REDIRECT_LOCAL: ${{secrets.CURSES_TWITCH_CLIENT_REDIRECT_LOCAL}}
+          CURSES_TWITCH_CLIENT_ID: ${{ secrets.CURSES_TWITCH_CLIENT_ID }}
+          CURSES_TWITCH_CLIENT_REDIRECT_LOCAL: ${{ secrets.CURSES_TWITCH_CLIENT_REDIRECT_LOCAL }}
           # whisper.cpp CPU build: don't tune for the CI machine's CPU (it may
           # have AVX-512 that users' PCs don't); always use AVX2, which almost
           # every PC from the last ~10 years supports and is much faster than
@@ -51,15 +122,17 @@ jobs:
           GGML_F16C: "ON"
           GGML_BMI2: "ON"
 
-      - name: create release
+      - name: publish release
         uses: softprops/action-gh-release@v2
-#        if: ${{startsWith(github.ref, 'refs/tags/') }}
         with:
-          name: Release ${{steps.version.outputs.value}}
-          tag_name: v${{steps.version.outputs.value}}
-          draft: true
+          name: Curses ${{ steps.version.outputs.value }}
+          tag_name: v${{ steps.version.outputs.value }}
+          target_commitish: ${{ github.sha }}
+          draft: false
+          make_latest: true
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
             src-tauri/target/release/curses.exe
-            src-tauri/target/release/bundle/msi/curses_${{steps.version.outputs.value}}_x64_en-US.msi
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*-setup.exe
