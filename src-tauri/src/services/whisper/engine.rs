@@ -160,7 +160,10 @@ impl Engine {
         let ctx = Arc::new(ctx);
         let state = ctx.create_state().map_err(|e| format!("Failed to prepare the model: {e}"))?;
         *slot = Some(LoadedModel { id: id.to_string(), ctx, state });
-        log::info!("loaded model {id} in {} ms ({} threads)", started.elapsed().as_millis(), thread_count(0));
+        log::info!("loaded model {id} in {} ms ({} threads by default)", started.elapsed().as_millis(), thread_count(0));
+        // which CPU features this build of whisper.cpp uses (AVX2, FMA, ...): a
+        // build without them is many times slower
+        log::info!("whisper.cpp system info: {}", whisper_rs::print_system_info().trim());
         Ok(())
     }
 
@@ -327,8 +330,9 @@ pub fn thread_count(requested: u32) -> i32 {
         return requested.clamp(1, logical as u32) as i32;
     }
     // Roughly half the logical cores (hyper-threads don't help whisper), capped
-    // at 4 so the game, VRChat and OBS's encoder keep enough CPU.
-    (logical / 2).clamp(2, 4) as i32
+    // at 6 and always leaving at least 2 free, so the game, VRChat and OBS's
+    // encoder keep enough CPU. Set the thread count by hand to go higher.
+    (logical / 2).min(6).min(logical.saturating_sub(2)).max(2) as i32
 }
 
 struct Decoded {
@@ -353,9 +357,11 @@ fn decode(model: &mut LoadedModel, opts: &TranscribeOptions, samples: &[f32], ge
     // times faster, at some cost in accuracy - so live text uses a tight window and
     // final text a roomier one (or the full window on "accurate").
     let frames = ((samples.len() as f32 / SAMPLE_RATE as f32) * 50.0).ceil() as i32;
+    // The encoder's cost grows with this window, and it's most of the work:
+    // the full 1500 made a 1 s phrase on small.en take ~10 s on a 4-thread CPU.
     let audio_ctx = match (opts.is_final, opts.quality) {
-        (true, Quality::Accurate) => 1500,
-        (true, Quality::Balanced) => (frames + 192).clamp(512, 1500),
+        (true, Quality::Accurate) => (frames + 256).clamp(768, 1500),
+        (true, Quality::Balanced) => (frames + 128).clamp(384, 1500),
         _ => (frames + 64).clamp(256, 1500),
     };
     params.set_audio_ctx(audio_ctx);
@@ -440,9 +446,10 @@ fn run(model: &mut LoadedModel, opts: &TranscribeOptions, samples: &[f32], gens:
     };
     let (mut text, mut repeated) = collapse_repeats(&best.text);
 
-    // A looping or very unsure final result gets one retry with a little
-    // randomness (what Whisper's own temperature fallback does, but bounded).
-    if opts.is_final && opts.quality != Quality::Fast && !text.is_empty() && (repeated || best.avg_logprob < -1.0) {
+    // A looping final result gets one retry with a little randomness (what
+    // Whisper's own temperature fallback does, but bounded). Merely unsure
+    // results aren't retried: it doubled the time and rarely changed the text.
+    if opts.is_final && opts.quality != Quality::Fast && !text.is_empty() && repeated {
         if let Some(retry) = decode(model, opts, samples, gens, 0.4)? {
             let (retry_text, retry_repeated) = collapse_repeats(&retry.text);
             if (!retry_repeated && repeated) || retry.avg_logprob > best.avg_logprob {

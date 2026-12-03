@@ -32,7 +32,8 @@ const PRE_ROLL_MS = 300;          // audio kept from before speech starts
 const START_FRAMES = 2;           // loud frames in a row needed to start a phrase (ignores clicks)
 const MIN_SPEECH_MS = 250;        // shorter blips are ignored
 const MAX_PHRASE_MS = 8000;       // long monologues are split so live text stays quick
-const CUT_SEARCH_MS = 1500;       // where to look for a quiet point to split at
+const CUT_SEARCH_MS = 1500;
+const MIN_PAUSE_MS = 300;       // where to look for a quiet point to split at
 const TRAILING_KEEP_MS = 300;     // silence kept after the last word
 const MIN_THRESHOLD = 0.008;      // RMS floor for "speech"
 const MAX_NOISE_FLOOR = 0.05;
@@ -388,7 +389,9 @@ export class STT_WhisperService implements ISTTService {
     this.#rejectLevel *= REJECT_DECAY;
     const startThreshold = Math.max(MIN_THRESHOLD, this.#noiseFloor * 3, this.#rejectLevel);
     const keepThreshold = Math.max(MIN_THRESHOLD * 0.7, this.#noiseFloor * 2);
-    const pauseMs = Math.max(200, Number(this.state.pause) || 600);
+    // Under ~300 ms every short breath ends a phrase: each tiny phrase costs a
+    // full transcription (slow) and loses the context that makes text accurate.
+    const pauseMs = Math.max(MIN_PAUSE_MS, Number(this.state.pause) || 600);
 
     if (!this.#inSpeech) {
       // follow the background level: quickly down, slowly up

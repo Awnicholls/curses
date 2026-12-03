@@ -102,7 +102,7 @@
     "whisper_quality_fast": "Fast - least CPU",
     "whisper_quality_balanced": "Balanced (recommended)",
     "whisper_quality_accurate": "Accurate - more CPU",
-    "whisper_quality_desc": "Live text always uses the fastest settings. This only changes how carefully the final text is checked when you pause.",
+    "whisper_quality_desc": "Live text always uses the fastest settings. This only changes how carefully the final text is checked when you pause. Accurate with the Small models needs a fast CPU - check the processing load below while it runs.",
     "whisper_interim": "Live text while speaking",
     "whisper_vad": "Filter out noise (voice detection)",
     "whisper_prompt_desc": "Names and words you say often (your name, game, friends, emote words), written as a normal sentence. Helps spelling.",
@@ -115,7 +115,8 @@
     "whisper_stats_load": "Processing load",
     "whisper_stats_vad": "Voice detection",
     "whisper_stats_slow": "Your CPU is struggling to keep up. Pick a smaller model, use the Fast quality, or turn off live text.",
-    "open_logs": "Open log folder (send curses.log when reporting a problem)"
+    "open_logs": "Open log folder (send curses.log when reporting a problem)",
+    "whisper_pause_desc": "How long a pause ends a sentence. 500-700 ms works best; below 300 ms sentences get chopped up, which is slower and less accurate."
   },
   "tts": {
     "title": "Text to speech",

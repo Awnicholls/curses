@@ -249,7 +249,8 @@ const Whisper: FC = () => {
     <InputCheckbox label="stt.whisper_vad" value={pr.vad} onChange={e => up("vad", e)} />
     <InputText label="stt.whisper_prompt" value={pr.prompt} onChange={e => up("prompt", e.target.value)} />
     <Inspector.Description>{t('stt.whisper_prompt_desc')}</Inspector.Description>
-    <InputText type="number" step="50" label="stt.whisper_pause" value={pr.pause} onChange={e => up("pause", e.target.value)} />
+    <InputText type="number" step="50" min="300" label="stt.whisper_pause" value={pr.pause} onChange={e => up("pause", e.target.value)} />
+    <Inspector.Description>{t('stt.whisper_pause_desc')}</Inspector.Description>
     <InputText type="number" step="1" min="0" label="stt.whisper_threads" value={pr.threads} onChange={e => up("threads", e.target.value)} />
     <Inspector.SubHeader>{t('stt.whisper_mic_title')}</Inspector.SubHeader>
     <InputCheckbox label="stt.whisper_noise_suppression" value={pr.noiseSuppression} onChange={e => up("noiseSuppression", e)} />

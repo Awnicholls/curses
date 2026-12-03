@@ -86,10 +86,18 @@ impl log::Log for FileLogger {
     }
 
     fn log(&self, record: &log::Record) {
-        if self.enabled(record.metadata()) {
-            let source = record.target().split("::").last().unwrap_or("rust");
-            write_line(record.level().as_str(), source, &record.args().to_string());
+        if !self.enabled(record.metadata()) {
+            return;
         }
+        let message = record.args().to_string();
+        // whisper.cpp reports a cancelled job (live text that's no longer needed)
+        // as "failed to encode/decode". Real failures are logged by engine.rs
+        // with the reason, so these lines are only noise.
+        if record.target().starts_with("whisper_rs") && (message.contains("failed to encode") || message.contains("failed to decode")) {
+            return;
+        }
+        let source = record.target().split("::").last().unwrap_or("rust");
+        write_line(record.level().as_str(), source, &message);
     }
 
     fn flush(&self) {}
